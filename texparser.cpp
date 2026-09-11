@@ -25,27 +25,39 @@ TextureFormat TexParser::detectFormat(const QString &fileName)
 
 QString TexParser::formatToString(TextureFormat fmt)
 {
+    // 只返回与语言无关的技术标识符; 面向用户的说明文字由界面层按当前语言给出
     switch (fmt) {
-    case TextureFormat::CLUT:   return "CLUT (\u8c03\u8272\u677f)";
-    case TextureFormat::RGB:    return "RGB565";
-    case TextureFormat::RMAP8:  return "RMAP8 (8\u4f4d\u7d22\u5f15\u8272)";
-    case TextureFormat::TMAP8:  return "TMAP8 (8\u4f4d\u7d22\u5f15\u7eb9\u7406)";
-    case TextureFormat::TMAP32: return "TMAP32 (32\u4f4dBGRA)";
-    case TextureFormat::HMAP:   return "HMAP (\u9ad8\u5ea6\u56fe)";
-    case TextureFormat::PAL:    return "PAL (\u8c03\u8272\u677f\u7ec4)";
-    case TextureFormat::SPR:    return "SPR (\u7cbe\u7075/\u7eb9\u7406)";
-    default:                   return "\u672a\u77e5\u683c\u5f0f";
+    case TextureFormat::CLUT:   return "CLUT";
+    case TextureFormat::RGB:    return "RGB555";
+    case TextureFormat::RMAP8:  return "RMAP8";
+    case TextureFormat::TMAP8:  return "TMAP8";
+    case TextureFormat::TMAP32: return "TMAP32";
+    case TextureFormat::HMAP:   return "HMAP";
+    case TextureFormat::PAL:    return "PAL";
+    case TextureFormat::SPR:    return "SPR";
+    default:                    return "Unknown";
     }
 }
 
 bool TexParser::parseDimensionsFromFilename(const QString &fileName, int &width, int &height)
 {
-    // Match patterns like "Barge256x256.RGB" or "texture_512x128.tmap8"
-    QRegularExpression re(R"((\d{1,5})[xX](\d{1,5}))");
-    QRegularExpressionMatch match = re.match(fileName);
-    if (match.hasMatch()) {
-        width = match.captured(1).toInt();
-        height = match.captured(2).toInt();
+    // Prefer the WxH immediately preceding the extension, e.g.
+    // "B52x256x512.RGB" -> 256x512, "CH53x128x520.RGB" -> 128x520.
+    // Anchoring to the extension is required because the leading "WxH"
+    // (e.g. "52x256") overlaps the wanted trailing one and would otherwise
+    // be matched first by the non-overlapping regex engine.
+    QRegularExpression anchored(R"((\d+)[xX](\d+)(?=\.[A-Za-z]+))");
+    QRegularExpressionMatch m = anchored.match(fileName);
+    if (!m.hasMatch()) {
+        // Fallback: any WxH pair (last one)
+        QRegularExpression any(R"((\d+)[xX](\d+))");
+        QRegularExpressionMatchIterator it = any.globalMatch(fileName);
+        while (it.hasNext())
+            m = it.next();
+    }
+    if (m.hasMatch()) {
+        width = m.captured(1).toInt();
+        height = m.captured(2).toInt();
         return true;
     }
     return false;
@@ -108,11 +120,18 @@ bool TexParser::parseFile(const QString &filePath, const QString &clutPath)
     QByteArray data = file.readAll();
     file.close();
 
-    // Load CLUT if provided or try to find matching CLUT
-    if (clutPath.isEmpty()) {
-        loadClutForFile(filePath);
-    } else {
+    // Load CLUT if provided or try to find matching CLUT.
+    // Only palette-indexed formats need one: RGB / TMAP32 carry their own colours,
+    // and running the directory-wide fallback search on them produced bogus
+    // info-panel entries such as "M48x512x512.RGB -> Ocean.clut".
+    const bool paletteIndexed = m_info.format == TextureFormat::CLUT
+                             || m_info.format == TextureFormat::RMAP8
+                             || m_info.format == TextureFormat::TMAP8
+                             || m_info.format == TextureFormat::HMAP;
+    if (!clutPath.isEmpty()) {
         tryLoadClut(clutPath, m_clutPalette);
+    } else if (paletteIndexed) {
+        loadClutForFile(filePath);
     }
 
     bool success = false;
@@ -168,14 +187,40 @@ bool TexParser::loadClutForFile(const QString &filePath)
         }
     }
 
-    // Try removing numbers and dimensions from base name
-    // e.g., "Ocean256x256" -> "Ocean"
-    QRegularExpression numRe(R"((\d+[xX]\d+)$)");
-    QRegularExpressionMatch match = numRe.match(baseName);
-    if (match.hasMatch()) {
-        QString strippedName = baseName.left(match.capturedStart());
+    // Progressively strip trailing dimension groups from the base name and try
+    // each candidate. This lets "Terrain1024x1024" find "Terrain1024.clut"
+    // (peel "x1024" first -> "Terrain1024"), and "Brass256x256" find "Brass.clut"
+    // (peel "x256" -> "Brass256", then "256" -> "Brass").
+    QStringList nameCandidates;
+    {
+        QString n = baseName;
+        nameCandidates.append(n);
+        for (int guard = 0; guard < 8; ++guard) {
+            QRegularExpressionMatch m;
+            QString next;
+            if ((m = QRegularExpression(R"([xX]\d+$)").match(n)).hasMatch())
+                next = n.left(m.capturedStart());
+            else if ((m = QRegularExpression(R"((\d+[xX]\d+)$)").match(n)).hasMatch())
+                next = n.left(m.capturedStart());
+            else if ((m = QRegularExpression(R"(\d+$)").match(n)).hasMatch())
+                next = n.left(m.capturedStart());
+            else
+                break;
+            if (next.isEmpty() || nameCandidates.contains(next))
+                break;
+            nameCandidates.append(next);
+            n = next;
+        }
+    }
+    for (const QString &cand : nameCandidates) {
         for (const QString &type : clutTypes) {
-            QString clutPath = dir + QDir::separator() + strippedName + type + ".clut";
+            QString clutPath = dir + QDir::separator() + cand + type + ".clut";
+            if (tryLoadClut(clutPath, m_clutPalette)) {
+                m_info.usesClut = true;
+                m_info.clutFile = clutPath;
+                return true;
+            }
+            clutPath = dir + QDir::separator() + (cand + type).toLower() + ".clut";
             if (tryLoadClut(clutPath, m_clutPalette)) {
                 m_info.usesClut = true;
                 m_info.clutFile = clutPath;
@@ -212,9 +257,10 @@ QImage TexParser::indexedToImage(const QByteArray &indexedData, int width, int h
 
 QImage TexParser::indexedToImage(const QByteArray &indexedData, int width, int height, const QVector<QRgb> &palette) const
 {
-    if (indexedData.size() < width * height)
+    if (width <= 0 || height <= 0)
         return QImage();
 
+    qsizetype need = (qsizetype)width * height;
     QImage img(width, height, QImage::Format_Indexed8);
 
     if (palette.size() == 256) {
@@ -227,7 +273,12 @@ QImage TexParser::indexedToImage(const QByteArray &indexedData, int width, int h
         img.setColorTable(grayPalette);
     }
 
-    memcpy(img.bits(), indexedData.constData(), width * height);
+    // Tolerate slightly short data (e.g. SkyTop1024x1024.tmap8 is 128 bytes
+    // short of a full frame): copy what is available and pad the rest with 0.
+    img.fill(0);
+    qsizetype n = qMin((qsizetype)indexedData.size(), need);
+    if (n > 0)
+        memcpy(img.bits(), indexedData.constData(), n);
     return img;
 }
 
@@ -275,29 +326,60 @@ bool TexParser::parseRGB(const QByteArray &data)
 
     if (data.size() >= RGB_HEADER_SIZE) {
         QByteArray headerTag = data.left(8);
-        if (headerTag == QByteArray("RAW RGB ", 8)) {
+        if (headerTag == QByteArray("RAW RGB ", 8))
             hasHeader = true;
-            // Width and height are at offset 8 and 10 (little-endian uint16)
-            width = (unsigned char)data[8] | ((unsigned char)data[9] << 8);
-            height = (unsigned char)data[10] | ((unsigned char)data[11] << 8);
-        }
     }
 
-    // If no header found, try to parse dimensions from filename
-    if (!hasHeader) {
-        if (!parseDimensionsFromFilename(m_info.fileName, width, height)) {
-            qWarning() << "Cannot parse dimensions from RGB filename:" << m_info.fileName;
-            return false;
-        }
+    // Beachhead .RGB is a *big-endian* container in every field:
+    //   "RAW RGB " | u16 width (BE) | u16 height (BE) | pixels (16-bit BE)
+    // Reading the header big-endian reproduces the real dimensions of all 13
+    // shipped files exactly (Barge256x256 -> 256x256, B52x256x512 -> 256x512,
+    // IconMissile8x30 -> 8x32, ...).
+    int headerWidth = 0, headerHeight = 0;
+    if (hasHeader) {
+        headerWidth  = ((unsigned char)data[8] << 8) | (unsigned char)data[9];
+        headerHeight = ((unsigned char)data[10] << 8) | (unsigned char)data[11];
     }
 
-    int pixelDataOffset = hasHeader ? RGB_HEADER_SIZE : 0;
-    int pixelDataSize = data.size() - pixelDataOffset;
-    int expectedSize = width * height * 2; // 16-bit RGB565
+    int nameWidth = 0, nameHeight = 0;
+    const bool hasNameDims =
+        parseDimensionsFromFilename(m_info.fileName, nameWidth, nameHeight);
+
+    const int pixelDataOffset = hasHeader ? RGB_HEADER_SIZE : 0;
+    const int pixelDataSize = data.size() - pixelDataOffset;
+    const int bytesPerPixel = 2; // 16-bit
+
+    // Prefer whichever source describes the payload exactly. The header wins
+    // ties because file names are frequently wrong: IconMissile8x30.RGB is
+    // really 8x32 (Beachhead.3D declares 30 rows but the file stores 32).
+    const bool headerExact = headerWidth > 0 && headerHeight > 0
+                          && headerWidth * headerHeight * bytesPerPixel == pixelDataSize;
+    const bool nameExact = hasNameDims
+                        && nameWidth * nameHeight * bytesPerPixel == pixelDataSize;
+
+    if (headerExact) {
+        width  = headerWidth;
+        height = headerHeight;
+    } else if (nameExact) {
+        width  = nameWidth;
+        height = nameHeight;
+    } else if (headerWidth > 0 && headerHeight > 0
+               && headerWidth * headerHeight * bytesPerPixel <= pixelDataSize) {
+        width  = headerWidth;
+        height = headerHeight;
+    } else if (hasNameDims) {
+        width  = nameWidth;
+        height = nameHeight;
+    } else {
+        qWarning() << "Cannot determine RGB dimensions for:" << m_info.fileName;
+        return false;
+    }
+
+    const int expectedSize = width * height * bytesPerPixel;
 
     if (pixelDataSize < expectedSize) {
         qWarning() << "RGB file too small:" << data.size()
-                   << "header:" << (hasHeader ? RGB_HEADER_SIZE : 0)
+                   << "header:" << pixelDataOffset
                    << "expected pixels:" << expectedSize;
         return false;
     }
@@ -306,19 +388,31 @@ bool TexParser::parseRGB(const QByteArray &data)
 
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
-            int offset = pixelDataOffset + (y * width + x) * 2;
-            // Little-endian
-            quint16 pixel = (unsigned char)data[offset]
-                          | ((unsigned char)data[offset + 1] << 8);
+            const int offset = pixelDataOffset + (y * width + x) * 2;
 
-            int r5 = (pixel >> 11) & 0x1F;
-            int g6 = (pixel >> 5)  & 0x3F;
-            int b5 = pixel & 0x1F;
+            // Stored big-endian, XRGB1555 (bit 15 unused; it is 0 in every
+            // shipped file - which is exactly why reading the word
+            // little-endian as RGB565 produced rainbow garbage).
+            const quint16 stored = (quint16)(((unsigned char)data[offset] << 8)
+                                           | (unsigned char)data[offset + 1]);
+
+            // Byte-for-byte what the engine does after loading (Beachhead16.exe
+            // .text:00432926, the FixTMap16 / FixRMap16 handler):
+            //     and  bx, 1Fh        ; b = stored[4:0]
+            //     shl  ax, 1
+            //     and  ax, 0FFE0h     ; bit 15 is shifted out and discarded
+            //     or   ax, bx
+            // i.e. 555 -> 565: red and blue move up one bit, green gains one LSB.
+            const quint16 pixel = (quint16)(((stored << 1) & 0xFFE0) | (stored & 0x001F));
+
+            const int r5 = (pixel >> 11) & 0x1F;
+            const int g6 = (pixel >> 5)  & 0x3F;
+            const int b5 = pixel & 0x1F;
 
             // Expand to 8-bit
-            int r = (r5 << 3) | (r5 >> 2);
-            int g = (g6 << 2) | (g6 >> 4);
-            int b = (b5 << 3) | (b5 >> 2);
+            const int r = (r5 << 3) | (r5 >> 2);
+            const int g = (g6 << 2) | (g6 >> 4);
+            const int b = (b5 << 3) | (b5 >> 2);
 
             img.setPixelColor(x, y, QColor(r, g, b));
         }
@@ -421,6 +515,13 @@ bool TexParser::parseTMAP8(const QByteArray &data)
         }
     }
 
+    // The frame height may have changed above, so recompute the per-frame pixel
+    // count and never claim more frames than the available pixel data holds.
+    singleFramePixels = width * height;
+    if (frameCount > 1)
+        frameCount = qMin(frameCount, totalPixels / singleFramePixels);
+    if (frameCount < 1) frameCount = 1;
+
     m_info.isAnimated = (frameCount > 1);
     m_info.frameCount = frameCount;
     m_info.frameHeight = height;
@@ -452,7 +553,7 @@ bool TexParser::parseTMAP32(const QByteArray &data)
         return false;
     }
 
-    int expectedSize = width * height * 4; // 32-bit BGRA
+    int expectedSize = width * height * 4; // 32-bit ARGB (byte order A,R,G,B)
     if (data.size() < expectedSize) {
         qWarning() << "TMAP32 file too small:" << data.size() << "expected" << expectedSize;
         return false;
@@ -462,11 +563,16 @@ bool TexParser::parseTMAP32(const QByteArray &data)
 
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
+            // Source byte order is A,R,G,B - confirmed against the engine's
+            // FixTMap32A handler (Beachhead16.exe .text:00432958), which loads
+            // [EDI]=alpha, [EDI+1]=red, [EDI+2]=green, [EDI+3]=blue and then
+            // premultiplies (c * (a + 1)) >> 11 / >> 10 into RGB565.
+            // Reading it as BGRA swapped red and blue.
             int offset = (y * width + x) * 4;
-            quint8 b = (unsigned char)data[offset + 0];
-            quint8 g = (unsigned char)data[offset + 1];
-            quint8 r = (unsigned char)data[offset + 2];
-            quint8 a = (unsigned char)data[offset + 3];
+            quint8 a = (unsigned char)data[offset + 0];
+            quint8 r = (unsigned char)data[offset + 1];
+            quint8 g = (unsigned char)data[offset + 2];
+            quint8 b = (unsigned char)data[offset + 3];
             img.setPixelColor(x, y, QColor(r, g, b, a));
         }
     }
@@ -1167,7 +1273,7 @@ bool TexParser::parseSPR_Bh(const QByteArray &data)
 
     if (m_frames.isEmpty()) return false;
     m_info.format = TextureFormat::SPR;
-    m_info.formatName = "SPR (Bh.exe tagged)";
+    m_info.formatName = "SPR";
     m_info.width = maxW;
     m_info.height = maxH;
     m_info.colorDepth = 8;

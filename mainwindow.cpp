@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "worldview.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFileDialog>
@@ -148,6 +149,7 @@ void MainWindow::setupUI()
     QLabel *fileListLabel = new QLabel(L("file_list"), leftPanel);
     fileListLabel->setAlignment(Qt::AlignCenter);
     leftLayout->addWidget(fileListLabel);
+    m_fileListLabel = fileListLabel;
 
     m_fileList = new QListWidget(leftPanel);
     m_fileList->setMinimumWidth(180);
@@ -157,34 +159,65 @@ void MainWindow::setupUI()
 
     mainSplitter->addWidget(leftPanel);
 
-    // === Center panel: Image preview ===
+    // === Center panel: Preview (hint / image / 3D world) ===
     QWidget *centerPanel = new QWidget(this);
     QVBoxLayout *centerLayout = new QVBoxLayout(centerPanel);
     centerLayout->setContentsMargins(4, 4, 4, 4);
 
-    m_imageLabel = new QLabel(this);
-    m_imageLabel->setText(L("drag_hint"));
+    m_previewStack = new QStackedWidget(centerPanel);
+
+    // page 0: 空态提示 (独立 QLabel, 不受滚动区影响, 保证文字可见)
+    m_hintLabel = new QLabel(L("drag_hint"), m_previewStack);
+    m_hintLabel->setObjectName("hintLabel");
+    m_hintLabel->setAlignment(Qt::AlignCenter);
+    m_hintLabel->setWordWrap(true);
+    m_previewStack->addWidget(m_hintLabel);
+
+    // page 1: 图像预览 (可缩放滚动)
+    m_imageLabel = new QLabel(m_previewStack);
     m_imageLabel->setAlignment(Qt::AlignCenter);
     m_imageLabel->setMinimumSize(400, 300);
 
-    m_scrollArea = new ZoomScrollArea(this);
+    m_scrollArea = new ZoomScrollArea(m_previewStack);
     m_scrollArea->setWidget(m_imageLabel);
-    centerLayout->addWidget(m_scrollArea, 1);
+    m_previewStack->addWidget(m_scrollArea);
+
+    // page 2: 3D 世界 (直接嵌入预览区渲染, 不再是独立窗口)
+    m_worldPage = new QWidget(m_previewStack);
+    m_worldLayout = new QVBoxLayout(m_worldPage);
+    m_worldLayout->setContentsMargins(0, 0, 0, 0);
+    m_worldLayout->setSpacing(6);
+
+    QHBoxLayout *worldBar = new QHBoxLayout();
+    worldBar->setContentsMargins(0, 0, 0, 0);
+    m_worldResetBtn = new QPushButton(L("world_reset"), m_worldPage);
+    m_worldWireBtn  = new QPushButton(L("world_wireframe"), m_worldPage);
+    m_worldWireBtn->setCheckable(true);
+    m_worldSelBtn   = new QPushButton(L("world_selected_only"), m_worldPage);
+    m_worldSelBtn->setCheckable(true);
+    m_worldSelBtn->setChecked(true);
+    worldBar->addWidget(m_worldResetBtn);
+    worldBar->addWidget(m_worldWireBtn);
+    worldBar->addWidget(m_worldSelBtn);
+    worldBar->addStretch(1);
+    m_worldLayout->addLayout(worldBar);
+    // 实际渲染控件在加载 .3D 模型时创建 (见 populateModelList)
+
+    m_previewStack->addWidget(m_worldPage);
+
+    centerLayout->addWidget(m_previewStack, 1);
 
     // === Bottom animation controls ===
     m_animWidget = new QWidget(this);
     QHBoxLayout *animLayout = new QHBoxLayout(m_animWidget);
     animLayout->setContentsMargins(8, 4, 8, 4);
 
-    QStyle *st = style();
     m_playPauseBtn = new QPushButton(L("play"), m_animWidget);
-    m_playPauseBtn->setIcon(st->standardIcon(QStyle::SP_MediaPlay));
     m_playPauseBtn->setMaximumWidth(96);
     m_playPauseBtn->setEnabled(false);
     animLayout->addWidget(m_playPauseBtn);
 
     m_stopBtn = new QPushButton(L("stop"), m_animWidget);
-    m_stopBtn->setIcon(st->standardIcon(QStyle::SP_MediaStop));
     m_stopBtn->setMaximumWidth(96);
     m_stopBtn->setEnabled(false);
     animLayout->addWidget(m_stopBtn);
@@ -229,54 +262,38 @@ void MainWindow::setupUI()
 
 void MainWindow::setupToolBar()
 {
-    QStyle *st = style();
     m_toolBar = addToolBar("Toolbar");
     m_toolBar->setMovable(false);
-    m_toolBar->setIconSize(QSize(22, 22));
-    m_toolBar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    // 现代纯文字工具栏 (不使用图标)
+    m_toolBar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+
+    // 品牌标题
+    QLabel *brand = new QLabel("BeachLattice", m_toolBar);
+    brand->setObjectName("brandLabel");
+    brand->setAlignment(Qt::AlignVCenter);
+    m_toolBar->addWidget(brand);
+    m_toolBar->addSeparator();
 
     m_openFileAct = m_toolBar->addAction(L("open_file"));
-    m_openFileAct->setIcon(st->standardIcon(QStyle::SP_DialogOpenButton));
     m_openFileAct->setToolTip(L("open_file"));
 
     m_openDirAct  = m_toolBar->addAction(L("open_directory"));
-    m_openDirAct->setIcon(st->standardIcon(QStyle::SP_DirOpenIcon));
     m_openDirAct->setToolTip(L("open_directory"));
 
     m_toolBar->addSeparator();
 
-    // Qt6 removed SP_ZoomIn/SP_ZoomOut, so draw a theme-neutral magnifier icon.
-    auto makeZoomIcon = [](bool zoomIn) -> QIcon {
-        QPixmap pm(22, 22);
-        pm.fill(Qt::transparent);
-        QPainter p(&pm);
-        p.setRenderHint(QPainter::Antialiasing);
-        QPen pen(QColor(160, 168, 180), 2);
-        p.setPen(pen);
-        p.drawEllipse(QPoint(9, 9), 6, 6);
-        p.drawLine(13, 13, 19, 19);
-        p.drawLine(9, 6, 9, 12);
-        if (zoomIn) p.drawLine(6, 9, 12, 9);
-        p.end();
-        return QIcon(pm);
-    };
-
     m_zoomInAct   = m_toolBar->addAction(L("zoom_in"));
-    m_zoomInAct->setIcon(makeZoomIcon(true));
     m_zoomInAct->setToolTip(L("zoom_in"));
 
     m_zoomOutAct  = m_toolBar->addAction(L("zoom_out"));
-    m_zoomOutAct->setIcon(makeZoomIcon(false));
     m_zoomOutAct->setToolTip(L("zoom_out"));
 
     m_fitWindowAct = m_toolBar->addAction(L("fit_window"));
-    m_fitWindowAct->setIcon(st->standardIcon(QStyle::SP_DesktopIcon));
     m_fitWindowAct->setToolTip(L("fit_window"));
 
     m_toolBar->addSeparator();
 
     m_exportPngAct = m_toolBar->addAction(L("export_png"));
-    m_exportPngAct->setIcon(st->standardIcon(QStyle::SP_DialogSaveButton));
     m_exportPngAct->setToolTip(L("export_png"));
 }
 
@@ -285,35 +302,34 @@ void MainWindow::setupMenuBar()
     QMenuBar *menuBar = this->menuBar();
 
     // File menu
-    QMenu *fileMenu = menuBar->addMenu("&" + L("file_list").left(1));
-    fileMenu->addAction(m_openFileAct);
-    fileMenu->addAction(m_openDirAct);
-    fileMenu->addSeparator();
-    fileMenu->addAction(m_exportPngAct);
-    fileMenu->addSeparator();
-    QAction *exitAct = fileMenu->addAction(L("exit"));
-    connect(exitAct, &QAction::triggered, this, &QMainWindow::close);
+    m_fileMenu = menuBar->addMenu(L("menu_file"));
+    m_fileMenu->addAction(m_openFileAct);
+    m_fileMenu->addAction(m_openDirAct);
+    m_fileMenu->addSeparator();
+    m_fileMenu->addAction(m_exportPngAct);
+    m_fileMenu->addSeparator();
+    m_exitAct = m_fileMenu->addAction(L("exit"));
+    connect(m_exitAct, &QAction::triggered, this, &QMainWindow::close);
 
     // View menu
-    QMenu *viewMenu = menuBar->addMenu("&" + L("view").left(1));
-    viewMenu->addAction(m_zoomInAct);
-    viewMenu->addAction(m_zoomOutAct);
-    viewMenu->addAction(m_fitWindowAct);
-    viewMenu->addSeparator();
+    m_viewMenu = menuBar->addMenu(L("menu_view"));
+    m_viewMenu->addAction(m_zoomInAct);
+    m_viewMenu->addAction(m_zoomOutAct);
+    m_viewMenu->addAction(m_fitWindowAct);
 
     // Theme submenu
-    QMenu *themeMenu = viewMenu->addMenu(L("theme"));
-    m_themeDarkAct = themeMenu->addAction(L("theme_dark"));
-    m_themeLightAct = themeMenu->addAction(L("theme_light"));
+    m_themeMenu = m_viewMenu->addMenu(L("theme"));
+    m_themeDarkAct = m_themeMenu->addAction(L("theme_dark"));
+    m_themeLightAct = m_themeMenu->addAction(L("theme_light"));
     m_themeDarkAct->setCheckable(true);
     m_themeLightAct->setCheckable(true);
     m_themeDarkAct->setChecked(m_isDarkTheme);
     m_themeLightAct->setChecked(!m_isDarkTheme);
 
-    // Language submenu
-    QMenu *langMenu = viewMenu->addMenu(L("language"));
-    m_langEnAct = langMenu->addAction("English");
-    m_langZhAct = langMenu->addAction("\u4e2d\u6587");
+    // Language submenu (语言名以各自母语显示, 不随界面语言变化)
+    m_langMenu = m_viewMenu->addMenu(L("language"));
+    m_langEnAct = m_langMenu->addAction("English");
+    m_langZhAct = m_langMenu->addAction("\u4e2d\u6587");
     m_langEnAct->setCheckable(true);
     m_langZhAct->setCheckable(true);
     if (Localization::instance().currentLanguage().startsWith("zh")) {
@@ -323,8 +339,8 @@ void MainWindow::setupMenuBar()
     }
 
     // Help menu
-    QMenu *helpMenu = menuBar->addMenu("&" + L("help").left(1));
-    m_aboutAct = helpMenu->addAction(L("about"));
+    m_helpMenu = menuBar->addMenu(L("menu_help"));
+    m_aboutAct = m_helpMenu->addAction(L("about"));
 }
 
 void MainWindow::setupConnections()
@@ -335,6 +351,9 @@ void MainWindow::setupConnections()
     connect(m_zoomOutAct,  &QAction::triggered, this, &MainWindow::onZoomOut);
     connect(m_fitWindowAct, &QAction::triggered, this, &MainWindow::onFitToWindow);
     connect(m_exportPngAct, &QAction::triggered, this, &MainWindow::onExportPng);
+    connect(m_worldResetBtn, &QPushButton::clicked, this, &MainWindow::onWorldReset);
+    connect(m_worldWireBtn, &QPushButton::toggled, this, &MainWindow::onWorldWireToggled);
+    connect(m_worldSelBtn, &QPushButton::toggled, this, &MainWindow::onWorldSelToggled);
 
     connect(m_fileList, &QListWidget::itemClicked, this, &MainWindow::onFileItemClicked);
     connect(m_fileList, &QListWidget::itemDoubleClicked, this, &MainWindow::onFileItemDoubleClicked);
@@ -357,188 +376,144 @@ void MainWindow::applyTheme(bool dark)
     m_themeDarkAct->setChecked(dark);
     m_themeLightAct->setChecked(!dark);
 
+    // 现代化主题: 低饱和底色 + 柔和圆角 + 主色点缀。
+    // 全局字体 (方正楷体) 由 main() 经 QApplication::setFont 设置,
+    // 样式表不覆盖 font-family/font-size, 保证楷体全局生效。
     if (dark) {
         QString style = R"(
-            QMainWindow, QWidget {
-                background-color: #1f222b;
-                color: #d7dbe5;
-                font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
-                font-size: 13px;
-            }
-            QMenuBar {
-                background-color: #272b35;
-                color: #d7dbe5;
-                border-bottom: 1px solid #353a47;
-                padding: 2px;
-            }
-            QMenuBar::item { padding: 4px 10px; border-radius: 4px; }
-            QMenuBar::item:selected { background-color: #3a4150; }
-            QMenu {
-                background-color: #272b35;
-                color: #d7dbe5;
-                border: 1px solid #353a47;
-                border-radius: 8px;
-                padding: 4px;
-            }
-            QMenu::item { padding: 6px 22px 6px 12px; border-radius: 4px; }
-            QMenu::item:selected { background-color: #3a4150; }
+            QMainWindow, QWidget { background-color: #12151d; color: #e4e9f2; }
+            QMenuBar { background-color: #171c26; color: #e4e9f2; border-bottom: 1px solid #232b3a; padding: 2px; }
+            QMenuBar::item { padding: 5px 12px; border-radius: 6px; }
+            QMenuBar::item:selected { background-color: #24304a; }
+            QMenu { background-color: #181d27; color: #e4e9f2; border: 1px solid #2c3648; border-radius: 10px; padding: 6px; }
+            QMenu::item { padding: 7px 26px 7px 14px; border-radius: 6px; }
+            QMenu::item:selected { background-color: #24304a; }
+            QMenu::separator { height: 1px; background: #2c3648; margin: 5px 10px; }
             QToolBar {
-                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #2b2f3a,stop:1 #23262f);
-                border-bottom: 1px solid #353a47;
-                spacing: 6px;
-                padding: 4px 6px;
+                background: #171c26; border-bottom: 1px solid #232b3a;
+                spacing: 4px; padding: 6px 10px;
             }
+            QLabel#brandLabel { font-size: 17px; font-weight: bold; color: #4da3ff; padding: 0 14px 0 2px; }
+            QLabel#hintLabel { color: #9aa6bb; font-size: 15px; }
             QToolButton {
-                background-color: #2f3440;
-                color: #d7dbe5;
-                border: 1px solid #3a4150;
-                border-radius: 6px;
-                padding: 6px 10px;
+                background-color: transparent; color: #cfd7e4;
+                border: none; border-radius: 8px; padding: 7px 12px;
             }
-            QToolButton:hover { background-color: #3a4150; border: 1px solid #4c8dff; }
-            QToolButton:pressed { background-color: #4c8dff; color: #ffffff; }
+            QToolButton:hover { background-color: #212a3a; color: #ffffff; }
+            QToolButton:pressed { background-color: #4da3ff; color: #ffffff; }
             QListWidget {
-                background-color: #1b1e25;
-                color: #d7dbe5;
-                border: 1px solid #353a47;
-                border-radius: 8px;
-                outline: none;
+                background-color: #181d27; color: #d9e0ec;
+                border: 1px solid #232b3a; border-radius: 10px; outline: none; padding: 4px;
             }
-            QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #23262f; }
-            QListWidget::item:selected { background-color: #4c8dff; color: #ffffff; }
-            QListWidget::item:hover { background-color: #2a2f3a; }
-            QScrollArea {
-                background-color: #16181e;
-                border: 1px solid #353a47;
-                border-radius: 8px;
-            }
-            QLabel { color: #d7dbe5; background-color: transparent; }
+            QListWidget::item { padding: 7px 9px; border-radius: 6px; margin: 1px 0; }
+            QListWidget::item:selected { background-color: #2a4d7f; color: #ffffff; }
+            QListWidget::item:hover { background-color: #212a3a; }
+            QScrollArea { background-color: #0d1016; border: 1px solid #232b3a; border-radius: 10px; }
+            QLabel { color: #e4e9f2; background-color: transparent; }
             QTextEdit {
-                background-color: #1b1e25;
-                color: #c9d1e0;
-                border: 1px solid #353a47;
-                border-radius: 8px;
-                padding: 8px;
-                font-family: "Consolas", "Courier New", monospace;
-                font-size: 12px;
+                background-color: #181d27; color: #c4cede;
+                border: 1px solid #232b3a; border-radius: 10px; padding: 8px;
+                font-family: "Consolas", "Courier New", monospace; font-size: 12px;
             }
-            QSlider::groove:horizontal { background: #3a4150; height: 6px; border-radius: 3px; }
-            QSlider::handle:horizontal {
-                background: #4c8dff; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px;
-            }
-            QSlider::handle:horizontal:hover { background: #6aa0ff; }
+            QSlider::groove:horizontal { background: #2c3648; height: 5px; border-radius: 3px; }
+            QSlider::sub-page:horizontal { background: #3a6fb0; border-radius: 3px; }
+            QSlider::handle:horizontal { background: #4da3ff; width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; }
+            QSlider::handle:horizontal:hover { background: #7bbcff; }
             QPushButton {
-                background-color: #2f3440; color: #d7dbe5;
-                border: 1px solid #3a4150; border-radius: 6px; padding: 6px 16px;
+                background-color: #212836; color: #d9e0ec;
+                border: 1px solid #2c3648; border-radius: 8px; padding: 7px 18px;
             }
-            QPushButton:hover { background-color: #3a4150; border: 1px solid #4c8dff; }
-            QPushButton:pressed { background-color: #4c8dff; color: #ffffff; }
-            QPushButton:disabled { background-color: #23262f; color: #5a6172; }
-            QStatusBar {
-                background-color: #23262f; color: #8a93a6;
-                border-top: 1px solid #353a47;
-            }
-            QSplitter::handle { background-color: #353a47; width: 2px; }
-            QGroupBox {
-                border: 1px solid #353a47; border-radius: 8px;
-                margin-top: 10px; padding-top: 14px; color: #d7dbe5;
-            }
+            QPushButton:hover { background-color: #2a3346; border: 1px solid #4da3ff; }
+            QPushButton:pressed { background-color: #4da3ff; color: #ffffff; }
+            QPushButton:checked { background-color: #2a4d7f; color: #ffffff; border: 1px solid #4da3ff; }
+            QPushButton:disabled { background-color: #1a1f29; color: #4d5566; }
+            QStatusBar { background-color: #171c26; color: #7c879c; border-top: 1px solid #232b3a; }
+            QSplitter::handle { background-color: #232b3a; width: 2px; }
+            QGroupBox { border: 1px solid #232b3a; border-radius: 10px; margin-top: 10px; padding-top: 14px; color: #e4e9f2; }
             QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; }
+            QToolTip { background-color: #212836; color: #e4e9f2; border: 1px solid #2c3648; padding: 4px 8px; }
         )";
         setStyleSheet(style);
         m_scrollArea->setBackgroundRole(QPalette::Dark);
     } else {
         QString style = R"(
-            QMainWindow, QWidget {
-                background-color: #f4f6fb;
-                color: #2a2f3a;
-                font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
-                font-size: 13px;
-            }
-            QMenuBar {
-                background-color: #ffffff;
-                color: #2a2f3a;
-                border-bottom: 1px solid #d8dee9;
-                padding: 2px;
-            }
-            QMenuBar::item { padding: 4px 10px; border-radius: 4px; }
-            QMenuBar::item:selected { background-color: #e8eefc; }
-            QMenu {
-                background-color: #ffffff;
-                color: #2a2f3a;
-                border: 1px solid #d8dee9;
-                border-radius: 8px;
-                padding: 4px;
-            }
-            QMenu::item { padding: 6px 22px 6px 12px; border-radius: 4px; }
-            QMenu::item:selected { background-color: #e8eefc; }
+            QMainWindow, QWidget { background-color: #f6f7f9; color: #262c38; }
+            QMenuBar { background-color: #ffffff; color: #262c38; border-bottom: 1px solid #e3e8f0; padding: 2px; }
+            QMenuBar::item { padding: 5px 12px; border-radius: 6px; }
+            QMenuBar::item:selected { background-color: #e8effc; }
+            QMenu { background-color: #ffffff; color: #262c38; border: 1px solid #dde3ec; border-radius: 10px; padding: 6px; }
+            QMenu::item { padding: 7px 26px 7px 14px; border-radius: 6px; }
+            QMenu::item:selected { background-color: #e8effc; }
+            QMenu::separator { height: 1px; background: #e3e8f0; margin: 5px 10px; }
             QToolBar {
-                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #ffffff,stop:1 #eef1f7);
-                border-bottom: 1px solid #d8dee9;
-                spacing: 6px;
-                padding: 4px 6px;
+                background: #ffffff; border-bottom: 1px solid #e3e8f0;
+                spacing: 4px; padding: 6px 10px;
             }
+            QLabel#brandLabel { font-size: 17px; font-weight: bold; color: #2f6fed; padding: 0 14px 0 2px; }
+            QLabel#hintLabel { color: #667085; font-size: 15px; }
             QToolButton {
-                background-color: #ffffff;
-                color: #2a2f3a;
-                border: 1px solid #d8dee9;
-                border-radius: 6px;
-                padding: 6px 10px;
+                background-color: transparent; color: #3a4354;
+                border: none; border-radius: 8px; padding: 7px 12px;
             }
-            QToolButton:hover { background-color: #eef1f7; border: 1px solid #2f6fed; }
+            QToolButton:hover { background-color: #eef1f6; color: #1a1f29; }
             QToolButton:pressed { background-color: #2f6fed; color: #ffffff; }
             QListWidget {
-                background-color: #ffffff;
-                color: #2a2f3a;
-                border: 1px solid #d8dee9;
-                border-radius: 8px;
-                outline: none;
+                background-color: #ffffff; color: #2f3746;
+                border: 1px solid #dde3ec; border-radius: 10px; outline: none; padding: 4px;
             }
-            QListWidget::item { padding: 6px 8px; border-bottom: 1px solid #eef1f7; }
+            QListWidget::item { padding: 7px 9px; border-radius: 6px; margin: 1px 0; }
             QListWidget::item:selected { background-color: #2f6fed; color: #ffffff; }
             QListWidget::item:hover { background-color: #f0f3f9; }
-            QScrollArea {
-                background-color: #ffffff;
-                border: 1px solid #d8dee9;
-                border-radius: 8px;
-            }
-            QLabel { color: #2a2f3a; background-color: transparent; }
+            QScrollArea { background-color: #eceff4; border: 1px solid #dde3ec; border-radius: 10px; }
+            QLabel { color: #262c38; background-color: transparent; }
             QTextEdit {
-                background-color: #ffffff;
-                color: #2a2f3a;
-                border: 1px solid #d8dee9;
-                border-radius: 8px;
-                padding: 8px;
-                font-family: "Consolas", "Courier New", monospace;
-                font-size: 12px;
+                background-color: #ffffff; color: #2f3746;
+                border: 1px solid #dde3ec; border-radius: 10px; padding: 8px;
+                font-family: "Consolas", "Courier New", monospace; font-size: 12px;
             }
-            QSlider::groove:horizontal { background: #d8dee9; height: 6px; border-radius: 3px; }
-            QSlider::handle:horizontal {
-                background: #2f6fed; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px;
-            }
+            QSlider::groove:horizontal { background: #dde3ec; height: 5px; border-radius: 3px; }
+            QSlider::sub-page:horizontal { background: #a8c2f4; border-radius: 3px; }
+            QSlider::handle:horizontal { background: #2f6fed; width: 16px; height: 16px; margin: -6px 0; border-radius: 8px; }
             QSlider::handle:horizontal:hover { background: #1f5fce; }
             QPushButton {
-                background-color: #ffffff; color: #2a2f3a;
-                border: 1px solid #d8dee9; border-radius: 6px; padding: 6px 16px;
+                background-color: #ffffff; color: #2f3746;
+                border: 1px solid #dde3ec; border-radius: 8px; padding: 7px 18px;
             }
-            QPushButton:hover { background-color: #eef1f7; border: 1px solid #2f6fed; }
+            QPushButton:hover { background-color: #eef1f6; border: 1px solid #2f6fed; }
             QPushButton:pressed { background-color: #2f6fed; color: #ffffff; }
-            QPushButton:disabled { background-color: #f4f6fb; color: #9aa3b2; }
-            QStatusBar {
-                background-color: #ffffff; color: #6b7280;
-                border-top: 1px solid #d8dee9;
-            }
-            QSplitter::handle { background-color: #d8dee9; width: 2px; }
-            QGroupBox {
-                border: 1px solid #d8dee9; border-radius: 8px;
-                margin-top: 10px; padding-top: 14px; color: #2a2f3a;
-            }
+            QPushButton:checked { background-color: #dbe7fd; color: #1f4fa0; border: 1px solid #2f6fed; }
+            QPushButton:disabled { background-color: #f2f4f8; color: #9aa3b2; }
+            QStatusBar { background-color: #ffffff; color: #6b7280; border-top: 1px solid #e3e8f0; }
+            QSplitter::handle { background-color: #e3e8f0; width: 2px; }
+            QGroupBox { border: 1px solid #dde3ec; border-radius: 10px; margin-top: 10px; padding-top: 14px; color: #262c38; }
             QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; }
+            QToolTip { background-color: #ffffff; color: #262c38; border: 1px solid #dde3ec; padding: 4px 8px; }
         )";
         setStyleSheet(style);
         m_scrollArea->setBackgroundRole(QPalette::Light);
     }
 }
+
+// 预览区三态: 空提示 / 图像 / 3D 世界
+void MainWindow::showHint(const QString &text)
+{
+    m_hintLabel->setText(text);
+    m_previewStack->setCurrentIndex(PAGE_HINT);
+    if (m_animWidget) m_animWidget->setVisible(true);
+}
+
+void MainWindow::showImage()
+{
+    m_previewStack->setCurrentIndex(PAGE_IMAGE);
+    if (m_animWidget) m_animWidget->setVisible(true);
+}
+
+void MainWindow::showWorld()
+{
+    m_previewStack->setCurrentIndex(PAGE_WORLD);
+    if (m_animWidget) m_animWidget->setVisible(false);
+}
+
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
 {
@@ -566,7 +541,8 @@ void MainWindow::dropEvent(QDropEvent *event)
 
 void MainWindow::onOpenFile()
 {
-    QString filter = L("supported_formats") + " (*.clut *.rgb *.rmap8 *.tmap8 *.tmap32 *.hmap *.pal *.spr);;" + tr("All Files (*.*)");
+    QString filter = L("filter_3d_models") + ";;" + L("supported_formats")
+        + " (*.clut *.rgb *.rmap8 *.tmap8 *.tmap32 *.hmap *.pal *.spr *.3d);;" + L("all_files");
     QString filePath = QFileDialog::getOpenFileName(this, L("open_file"), QString(), filter);
     if (!filePath.isEmpty()) {
         loadAndDisplayFile(filePath);
@@ -584,6 +560,9 @@ void MainWindow::onOpenDirectory()
 void MainWindow::populateFileList(const QString &directory)
 {
     m_currentDir = directory;
+    m_modelMode = false;
+    m_modelSelectedIndex = -1;
+    if (m_fileListLabel) m_fileListLabel->setText(L("file_list"));
     m_fileList->clear();
 
     QDir dir(directory);
@@ -593,44 +572,246 @@ void MainWindow::populateFileList(const QString &directory)
 
     QFileInfoList fileList = dir.entryInfoList(filters, QDir::Files | QDir::NoSymLinks, QDir::Name);
 
+    int okCount = 0, noPalCount = 0, failCount = 0;
     for (const QFileInfo &fi : fileList) {
         QListWidgetItem *item = new QListWidgetItem(fi.fileName());
         item->setData(Qt::UserRole, fi.absoluteFilePath());
-        item->setToolTip(fi.absoluteFilePath() + "\n" +
-                         QString::number(fi.size()) + " bytes");
 
-        // Color-code by format
-        QString ext = fi.suffix().toLower();
+        // Pre-parse so the list immediately shows load status and whether the
+        // texture's required palette (CLUT/PAL) dependency was resolved.
+        bool ok = m_parser.parseFile(fi.absoluteFilePath());
+        const TextureInfo &info = m_parser.getInfo();
         QColor color;
-        switch (TexParser::detectFormat(fi.fileName())) {
-        case TextureFormat::CLUT:   color = QColor(100, 180, 255); break;
-        case TextureFormat::RGB:    color = QColor(255, 180, 100); break;
-        case TextureFormat::RMAP8:  color = QColor(180, 255, 100); break;
-        case TextureFormat::TMAP8:  color = QColor(100, 255, 180); break;
-        case TextureFormat::TMAP32: color = QColor(255, 100, 180); break;
-        case TextureFormat::HMAP:   color = QColor(200, 200, 100); break;
-        case TextureFormat::PAL:    color = QColor(255, 150, 50); break;
-        case TextureFormat::SPR:    color = QColor(150, 100, 255); break;
-        default: color = QColor(180, 180, 180);
+        QString tip = fi.absoluteFilePath() + "\n" +
+                      QString::number(fi.size()) + " " + L("unit_bytes") + "\n" + info.formatName;
+        if (!ok) {
+            color = QColor(235, 90, 90);    // red - failed to load
+            tip += "\n" + L("status_failed");
+            ++failCount;
+        } else {
+            bool needsPal = (info.format == TextureFormat::RMAP8 ||
+                             info.format == TextureFormat::TMAP8 ||
+                             info.format == TextureFormat::SPR);
+            bool hasPal = info.usesClut || info.palCount > 0;
+            if (needsPal && !hasPal) {
+                color = QColor(240, 180, 70); // orange - loaded, no palette
+                tip += "\n" + L("status_no_palette");
+                ++noPalCount;
+            } else {
+                color = QColor(110, 210, 130); // green - ok
+                tip += "\n" + L("status_loaded");
+                ++okCount;
+            }
         }
+        item->setToolTip(tip);
         item->setForeground(color);
 
         m_fileList->addItem(item);
     }
 
-    statusBar()->showMessage(QString("Loaded %1 texture files - %2").arg(fileList.size()).arg(directory));
+    statusBar()->showMessage(L("file_list_summary")
+        .arg(fileList.size()).arg(okCount).arg(noPalCount).arg(failCount) + "   | " + L("status_legend"));
 
     // Auto-select first file
     if (m_fileList->count() > 0) {
         m_fileList->setCurrentRow(0);
         onFileItemClicked(m_fileList->item(0));
+    } else {
+        showHint(L("drag_hint"));
     }
 }
 
 void MainWindow::onFileItemClicked(QListWidgetItem *item)
 {
+    if (!item) return;
+    if (m_modelMode) {
+        onModelItemClicked(item->data(Qt::UserRole).toInt());
+        return;
+    }
     QString filePath = item->data(Qt::UserRole).toString();
     loadAndDisplayFile(filePath);
+}
+
+void MainWindow::populateModelList(const QString &path)
+{
+    m_modelMode = true;
+    m_modelPath = path;
+    m_modelSelectedIndex = -1;
+    if (m_fileListLabel) m_fileListLabel->setText(L("models_list"));
+    m_fileList->clear();
+
+    if (!m_model.parse(path)) {
+        const QString msg = L("cannot_parse") + ": " + QFileInfo(path).fileName();
+        statusBar()->showMessage(msg);
+        showHint(msg);
+        return;
+    }
+
+    QMap<QString, int> seen;
+    for (int i = 0; i < m_model.objects.size(); ++i) {
+        const ModelObject &o = m_model.objects[i];
+        QString name = o.name.isEmpty() ? (L("unnamed_model") + " " + QString::number(i)) : o.name;
+        int n = ++seen[name];
+        QString display = name;
+        if (n > 1) display = name + " #" + QString::number(n);
+        QString sub = QString("  · %1:%2  %3:%4  %5:%6")
+            .arg(L("parts_label")).arg(o.parts.size())
+            .arg(L("polygons_label")).arg(o.totalPolygons)
+            .arg(L("vertices_label")).arg(o.totalVertices);
+        QListWidgetItem *item = new QListWidgetItem(display + sub);
+        item->setData(Qt::UserRole, i);
+        item->setForeground(QColor(150, 200, 255));
+        m_fileList->addItem(item);
+    }
+
+    QString loadMsg = QString("%1: %2 %3")
+        .arg(QFileInfo(path).fileName()).arg(m_model.objects.size()).arg(L("models_label"));
+
+    // 3D 世界直接嵌入预览区渲染 (不再是独立窗口)
+    const QString baseDir = QFileInfo(path).absolutePath();
+    if (m_worldView) {
+        m_worldLayout->removeWidget(m_worldView);
+        delete m_worldView;
+        m_worldView = nullptr;
+    }
+    m_worldView = new WorldView(m_model, baseDir, m_worldPage);
+    m_worldLayout->addWidget(m_worldView, 1);
+    m_worldView->setWireframe(m_worldWireBtn->isChecked());
+    m_worldView->setSelectedOnly(m_worldSelBtn->isChecked());
+    // 贴图直接取自 .3D 同目录: 命中数常驻状态栏右侧 (避免被点击消息覆盖)
+    m_texLoaded = m_worldView->loadedTextureCount();
+    m_texTotal  = m_worldView->textureSlotCount();
+    if (!m_texStatLabel) {
+        m_texStatLabel = new QLabel(this);
+        m_texStatLabel->setContentsMargins(0, 0, 10, 0);
+        statusBar()->addPermanentWidget(m_texStatLabel);
+    }
+    updateTexStatLabel();
+    statusBar()->showMessage(loadMsg);
+    showWorld();
+
+    if (m_fileList->count() > 0) {
+        m_fileList->setCurrentRow(0);
+        onModelItemClicked(0);
+    }
+}
+
+void MainWindow::onModelItemClicked(int objectIndex)
+{
+    if (objectIndex < 0 || objectIndex >= m_model.objects.size()) return;
+    m_modelSelectedIndex = objectIndex;
+    const ModelObject &obj = m_model.objects[objectIndex];
+    const QString baseDir = QFileInfo(m_modelPath).absolutePath();
+
+    // 预览区直接聚焦到选中的模型 (在嵌入的 3D 世界中)
+    if (m_worldView) {
+        m_worldView->setFocusModel(objectIndex);
+        m_worldView->setSelectedOnly(m_worldSelBtn->isChecked());
+    }
+    showWorld();
+
+    updateModelInfoPanel(obj, baseDir);
+
+    statusBar()->showMessage(QString("%1  ·  %2: %3  %4: %5  %6: %7")
+        .arg(obj.name.isEmpty() ? L("unnamed_model") : obj.name)
+        .arg(L("parts_label")).arg(obj.parts.size())
+        .arg(L("polygons_label")).arg(obj.totalPolygons)
+        .arg(L("vertices_label")).arg(obj.totalVertices));
+}
+
+void MainWindow::onWorldReset()
+{
+    if (m_worldView) m_worldView->resetView();
+}
+
+void MainWindow::onWorldWireToggled(bool on)
+{
+    if (m_worldView) m_worldView->setWireframe(on);
+}
+
+void MainWindow::onWorldSelToggled(bool on)
+{
+    if (m_worldView) m_worldView->setSelectedOnly(on);
+}
+
+void MainWindow::updateModelInfoPanel(const ModelObject &obj, const QString &baseDir)
+{
+    // 配色随主题变化 (浅色主题下保证可读性)
+    const QString cHead   = m_isDarkTheme ? "#5b9bff" : "#2f6fed";
+    const QString cKey    = m_isDarkTheme ? "#8a93a6" : "#6b7280";
+    const QString cVal    = m_isDarkTheme ? "#d8dce6" : "#2f3746";
+    const QString cBody   = m_isDarkTheme ? "#c9d1e0" : "#374151";
+    const QString cBorder = m_isDarkTheme ? "rgba(120,130,150,0.35)" : "rgba(120,130,150,0.45)";
+    auto head = [&](const QString &t) {
+        return QString("<div style='font-weight:600;font-size:12px;color:") + cHead
+            + ";margin:12px 0 5px;padding-bottom:4px;border-bottom:1px solid " + cBorder + ";'>"
+            + t + "</div>";
+    };
+    auto row = [&](const QString &k, const QString &v) {
+        return QString("<tr><td width='118' align='right' valign='top' "
+                       "style='padding:3px 12px 3px 0;color:") + cKey
+            + ";white-space:nowrap;'>" + k
+            + "</td><td style='padding:3px 0;color:" + cVal + ";'>" + v + "</td></tr>";
+    };
+
+    QString html;
+    html += head(L("model_info"));
+    html += "<table style='width:100%;border-collapse:collapse;font-size:12px;'>";
+    html += row(L("model_name"), obj.name.isEmpty() ? L("unnamed_model") : obj.name);
+    if (obj.objectId >= 0) html += row(L("object_id_label"), QString::number(obj.objectId));
+    html += row(L("parts_label"), QString::number(obj.parts.size()));
+    html += row(L("polygons_label"), QString::number(obj.totalPolygons));
+    html += row(L("vertices_label"), QString::number(obj.totalVertices));
+    if (obj.hasBounds) {
+        html += row(L("bounding_box_label"),
+            QString("X[%1..%2]<br>Y[%3..%4]<br>Z[%5..%6]")
+                .arg(obj.minX).arg(obj.maxX).arg(obj.minY).arg(obj.maxY).arg(obj.minZ).arg(obj.maxZ));
+    }
+    html += "</table>";
+
+    // Polygon groups
+    html += head(L("poly_type_label"));
+    for (const ModelPart &p : obj.parts) {
+        QString t = p.polyType;
+        if (p.textureIndex >= 0) t += "  [T" + QString::number(p.textureIndex) + "]";
+        if (!p.name.isEmpty()) t += "  (" + p.name + ")";
+        html += "<div style='font-size:12px;color:" + cBody + ";padding:3px 0;'>" + t + "</div>";
+    }
+
+    // Textures (loaded together with the model)
+    html += head(L("model_textures_label"));
+    QVector<int> texIdx = obj.textureIndices();
+    if (texIdx.isEmpty()) {
+        html += "<div style='font-size:12px;color:" + cBody + ";padding:3px 0;'>" + L("no_model_textures") + "</div>";
+    } else {
+        for (int idx : texIdx) {
+            auto it = m_model.textures.find(idx);
+            if (it == m_model.textures.end()) continue;
+            const ModelTextureRef &r = *it;
+            // 贴图按 .3D 所在目录解析 (与渲染使用的是同一套路径)
+            const QString diffPath = resolveModelTexturePath(baseDir, r.fileName);
+            const bool exists = !diffPath.isEmpty();
+            QString status = exists ? L("status_present") : L("status_absent");
+            QString color = exists ? "#6fd28a" : "#f0b44a";
+            QString line = "T" + QString::number(idx) + ": <b>" + r.fileName + "</b>"
+                + "  [" + r.format + " " + QString::number(r.width) + "x" + QString::number(r.height) + "]";
+            if (!r.clutFile.isEmpty())
+                line += "  Clut:" + (r.clutMode.isEmpty() ? QString() : r.clutMode + " ") + r.clutFile;
+            if (r.animated) line += "  (" + L("animated_label") + " " + QString::number(r.animFrames) + ")";
+            line += "  - <span style='color:" + color + ";'>" + status + "</span>";
+            html += "<div style='font-size:12px;color:" + cBody + ";padding:3px 0;'>" + line + "</div>";
+            if (!r.reflectanceFile.isEmpty()) {
+                const bool reflOk = !resolveModelTexturePath(baseDir, r.reflectanceFile).isEmpty();
+                const QString rc = reflOk ? "#8fb7e0" : "#f0b44a";
+                html += "<div style='font-size:12px;color:" + cBody + ";padding:0 0 3px 14px;'>"
+                    + L("reflectance_label") + ": " + r.reflectanceFile
+                    + "  - <span style='color:" + rc + ";'>"
+                    + (reflOk ? L("status_present") : L("status_absent")) + "</span></div>";
+            }
+        }
+    }
+
+    m_infoPanel->setHtml(html);
 }
 
 void MainWindow::onFileItemDoubleClicked(QListWidgetItem *item)
@@ -645,9 +826,21 @@ void MainWindow::loadAndDisplayFile(const QString &filePath)
         onPlayPause();
     }
 
+    if (m_texStatLabel) { m_texLoaded = 0; m_texTotal = 0; updateTexStatLabel(); }
+
+    // A .3D model file is handled by the model browser (list of models).
+    if (QFileInfo(filePath).suffix().toLower() == "3d") {
+        populateModelList(filePath);
+        return;
+    }
+
+    // Non-model file: leave model mode.
+    m_modelMode = false;
+    m_modelSelectedIndex = -1;
+    if (m_fileListLabel) m_fileListLabel->setText(L("file_list"));
+
     if (!m_parser.parseFile(filePath)) {
-        m_imageLabel->setText(L("cannot_parse") + ": " + QFileInfo(filePath).fileName());
-        m_imageLabel->setPixmap(QPixmap());
+        showHint(L("cannot_parse") + ": " + QFileInfo(filePath).fileName());
         m_scrollArea->setOriginalImage(QImage());
         m_infoPanel->clear();
         updateAnimationControls();
@@ -657,7 +850,7 @@ void MainWindow::loadAndDisplayFile(const QString &filePath)
     // SPR auto-loads its .PAL inside the parser; only warn (no blocking dialog)
     // if no palette could be located in the same directory.
     if (m_parser.getInfo().format == TextureFormat::SPR && m_parser.getPalPalettes().isEmpty()) {
-        statusBar()->showMessage(tr("Warning: SPR loaded without PAL - colors may be incorrect"));
+        statusBar()->showMessage(L("spr_no_pal_warning"));
     }
 
     m_currentFrame = 0;
@@ -667,10 +860,15 @@ void MainWindow::loadAndDisplayFile(const QString &filePath)
     updateAnimationControls();
 
     // Auto-fit
-    m_scrollArea->fitToImage(img);
-    m_zoomLevel = m_scrollArea->zoomLevel();
+    if (img.isNull()) {
+        showHint(L("no_image_data"));
+    } else {
+        showImage();
+        m_scrollArea->fitToImage(img);
+        m_zoomLevel = m_scrollArea->zoomLevel();
+    }
 
-    statusBar()->showMessage(QString("Loaded: %1 [%2x%3]")
+    statusBar()->showMessage(L("msg_loaded")
         .arg(m_parser.getInfo().fileName)
         .arg(m_parser.getInfo().width)
         .arg(m_parser.getInfo().height));
@@ -679,7 +877,6 @@ void MainWindow::loadAndDisplayFile(const QString &filePath)
 void MainWindow::updateImageDisplay(const QImage &image)
 {
     if (image.isNull()) {
-        m_imageLabel->setText(L("no_image_data"));
         m_imageLabel->setPixmap(QPixmap());
         return;
     }
@@ -690,28 +887,40 @@ void MainWindow::updateImageDisplay(const QImage &image)
 
 void MainWindow::updateInfoPanel(const TextureInfo &info)
 {
+    // 信息面板配色随主题变化 (避免浅色主题下白底浅字不可读)
+    const QString cHead   = m_isDarkTheme ? "#5b9bff" : "#2f6fed";
+    const QString cKey    = m_isDarkTheme ? "#8a93a6" : "#6b7280";
+    const QString cVal    = m_isDarkTheme ? "#d8dce6" : "#2f3746";
+    const QString cBorder = m_isDarkTheme ? "rgba(120,130,150,0.35)" : "rgba(120,130,150,0.45)";
     auto head = [&](const QString &t) {
-        return QString("<div style='font-weight:600;font-size:12px;color:#5b9bff;"
-                       "margin:12px 0 5px;padding-bottom:4px;"
-                       "border-bottom:1px solid rgba(120,130,150,0.35);'>") + t + "</div>";
+        return QString("<div style='font-weight:600;font-size:12px;color:") + cHead
+            + ";margin:12px 0 5px;padding-bottom:4px;border-bottom:1px solid " + cBorder + ";'>"
+            + t + "</div>";
     };
     // 固定标签列宽并右对齐，保证所有取值从同一竖线起排 -> 文字精确对齐
     auto row = [&](const QString &k, const QString &v) {
         return QString("<tr><td width='118' align='right' valign='top' "
-                       "style='padding:3px 12px 3px 0;color:#8a93a6;white-space:nowrap;'>")
-               + k + "</td><td style='padding:3px 0;color:#d8dce6;'>"
-               + v + "</td></tr>";
+                       "style='padding:3px 12px 3px 0;color:") + cKey
+            + ";white-space:nowrap;'>" + k
+            + "</td><td style='padding:3px 0;color:" + cVal + ";'>" + v + "</td></tr>";
     };
 
     QString html;
     html += head(L("basic_info"));
     html += "<table style='width:100%;border-collapse:collapse;font-size:12px;'>";
     html += row(L("file_name"), info.fileName);
-    html += row(L("format"), info.formatName);
+    // 格式名 (技术标识符) + 按当前语言给出的说明
+    {
+        const QString fmtKey  = "fmt_" + info.formatName;
+        const QString fmtDesc = L(fmtKey);
+        html += row(L("format"), fmtDesc == fmtKey
+            ? info.formatName
+            : info.formatName + "  (" + fmtDesc + ")");
+    }
     html += row(L("dimensions"), QString("%1 × %2").arg(info.width).arg(info.height));
-    html += row(L("color_depth"), QString::number(info.colorDepth) + " bit");
-    html += row(L("file_size"), QString::number(info.fileSize) + " bytes");
-    html += row(L("header_size"), QString::number(info.headerSize) + " bytes");
+    html += row(L("color_depth"), QString::number(info.colorDepth) + " " + L("unit_bit"));
+    html += row(L("file_size"), QString::number(info.fileSize) + " " + L("unit_bytes"));
+    html += row(L("header_size"), QString::number(info.headerSize) + " " + L("unit_bytes"));
     html += row(L("alpha_channel"), info.hasAlpha ? L("yes") : L("no"));
     html += "</table>";
 
@@ -796,47 +1005,54 @@ void MainWindow::onFitToWindow()
 
 void MainWindow::onExportPng()
 {
-    QImage img = m_parser.getImage(m_currentFrame);
-    if (img.isNull()) {
-        QMessageBox::warning(this, L("export_failed"), L("no_image_to_export"));
-        return;
+    QImage img;
+    QString defaultName;
+    if (m_modelMode) {
+        if (!m_worldView) {
+            QMessageBox::warning(this, L("export_failed"), L("no_image_to_export"));
+            return;
+        }
+        // 模型模式: 导出当前 3D 世界的渲染帧
+        img = m_worldView->grabFrame();
+        defaultName = QFileInfo(m_modelPath).completeBaseName() + ".png";
+    } else {
+        img = m_parser.getImage(m_currentFrame);
+        if (img.isNull()) {
+            QMessageBox::warning(this, L("export_failed"), L("no_image_to_export"));
+            return;
+        }
+        defaultName = QFileInfo(m_parser.getInfo().fileName).completeBaseName() + ".png";
     }
 
-    QString defaultName = QFileInfo(m_parser.getInfo().fileName).completeBaseName() + ".png";
-    QString filePath = QFileDialog::getSaveFileName(this, L("export_png"), defaultName, "PNG (*.png)");
+    QString filePath = QFileDialog::getSaveFileName(this, L("export_png"), defaultName, L("filter_png"));
     if (!filePath.isEmpty()) {
         if (img.save(filePath, "PNG")) {
-            statusBar()->showMessage("Exported: " + filePath);
+            statusBar()->showMessage(L("msg_exported").arg(filePath));
         } else {
-            QMessageBox::warning(this, L("export_failed"), "Cannot save: " + filePath);
+            QMessageBox::warning(this, L("export_failed"), L("msg_cannot_save").arg(filePath));
         }
     }
 }
 
 void MainWindow::onPlayPause()
 {
-    QStyle *st = style();
     if (m_isPlaying) {
         m_animTimer->stop();
         m_isPlaying = false;
         m_playPauseBtn->setText(L("play"));
-        m_playPauseBtn->setIcon(st->standardIcon(QStyle::SP_MediaPlay));
     } else {
         if (m_parser.getFrameCount() <= 1) return;
         m_isPlaying = true;
         m_playPauseBtn->setText(L("pause"));
-        m_playPauseBtn->setIcon(st->standardIcon(QStyle::SP_MediaPause));
         m_animTimer->start();
     }
 }
 
 void MainWindow::onStop()
 {
-    QStyle *st = style();
     m_animTimer->stop();
     m_isPlaying = false;
     m_playPauseBtn->setText(L("play"));
-    m_playPauseBtn->setIcon(st->standardIcon(QStyle::SP_MediaPlay));
     m_currentFrame = 0;
     m_frameSlider->setValue(0);
 
@@ -904,20 +1120,44 @@ void MainWindow::onLanguageChinese()
 void MainWindow::onAbout()
 {
     QString aboutText = QString(
-        "<h2>Beachhead 2000 Parser Viewer</h2>"
+        "<h2>BeachLattice</h2>"
         "<p><b>%1:</b> %2</p>"
-        "<p><b>%3:</b> CLUT, RGB, RMAP8, TMAP8, TMAP32, HMAP</p>"
-        "<p>%4</p>"
+        "<p><b>%3:</b> %4</p>"
+        "<p><b>%5:</b> CLUT, RGB, RMAP8, TMAP8, TMAP32, HMAP</p>"
+        "<p>%6</p>"
     ).arg(L("version")).arg(APP_VERSION)
+     .arg(L("author")).arg(L("author_name"))
      .arg(L("supported_formats"))
      .arg(L("drag_files_to_view"));
 
     QMessageBox::about(this, L("about"), aboutText);
 }
 
+void MainWindow::updateTexStatLabel()
+{
+    if (!m_texStatLabel)
+        return;
+    if (m_texTotal <= 0) {
+        m_texStatLabel->clear();
+        return;
+    }
+    m_texStatLabel->setText(QString("%1 %2/%3")
+                                .arg(L("model_textures_label"))
+                                .arg(m_texLoaded).arg(m_texTotal));
+}
+
 void MainWindow::retranslateUI()
 {
     setWindowTitle(L("app_title"));
+
+    // 菜单标题 (此前只取首字 -> 实际显示为"文/视/帮", 现改为完整词条)
+    m_fileMenu->setTitle(L("menu_file"));
+    m_viewMenu->setTitle(L("menu_view"));
+    m_helpMenu->setTitle(L("menu_help"));
+    m_themeMenu->setTitle(L("theme"));
+    m_langMenu->setTitle(L("language"));
+
+    m_exitAct->setText(L("exit"));
     m_openFileAct->setText(L("open_file"));
     m_openDirAct->setText(L("open_directory"));
     m_zoomInAct->setText(L("zoom_in"));
@@ -928,6 +1168,11 @@ void MainWindow::retranslateUI()
     m_themeLightAct->setText(L("theme_light"));
     m_aboutAct->setText(L("about"));
 
+    // 3D 世界控制条
+    m_worldResetBtn->setText(L("world_reset"));
+    m_worldWireBtn->setText(L("world_wireframe"));
+    m_worldSelBtn->setText(L("world_selected_only"));
+
     if (!m_isPlaying) {
         m_playPauseBtn->setText(L("play"));
     } else {
@@ -935,8 +1180,21 @@ void MainWindow::retranslateUI()
     }
     m_stopBtn->setText(L("stop"));
 
-    // Refresh info panel if we have a loaded file
-    if (!m_parser.getInfo().fileName.isEmpty()) {
+    if (m_fileListLabel)
+        m_fileListLabel->setText(m_modelMode ? L("models_list") : L("file_list"));
+
+    updateTexStatLabel();
+
+    // 空态提示
+    if (m_previewStack && m_previewStack->currentIndex() == PAGE_HINT
+        && m_parser.getInfo().fileName.isEmpty() && !m_modelMode) {
+        m_hintLabel->setText(L("drag_hint"));
+    }
+
+    // Refresh info panel
+    if (m_modelMode && m_modelSelectedIndex >= 0 && m_modelSelectedIndex < m_model.objects.size()) {
+        updateModelInfoPanel(m_model.objects[m_modelSelectedIndex], QFileInfo(m_modelPath).absolutePath());
+    } else if (!m_parser.getInfo().fileName.isEmpty()) {
         updateInfoPanel(m_parser.getInfo());
     }
 }
