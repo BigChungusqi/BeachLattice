@@ -73,6 +73,7 @@ void Localization::loadDefaultEnglish()
     m_strings["zoom_out"] = "Zoom Out (-)";
     m_strings["fit_window"] = "Fit Window";
     m_strings["export_png"] = "Export PNG";
+    m_strings["export_model"] = "Export Model (OBJ)";
     m_strings["play"] = "Play";
     m_strings["pause"] = "Pause";
     m_strings["stop"] = "Stop";
@@ -103,8 +104,9 @@ void Localization::loadDefaultEnglish()
     m_strings["version"] = "Version";
     m_strings["supported_formats"] = "Supported Formats";
     m_strings["drag_files_to_view"] = "Drag files to window to view";
-    m_strings["theme_dark"] = "Dark Theme";
+    m_strings["theme_dark"] = "Dark Gray";
     m_strings["theme_light"] = "Light Theme";
+    m_strings["theme_vintage"] = "Retro Green";
     m_strings["language"] = "Language";
     m_strings["view"] = "View";
     m_strings["help"] = "Help";
@@ -129,6 +131,7 @@ void Localization::loadDefaultEnglish()
     m_strings["parts_label"] = "Parts";
     m_strings["polygons_label"] = "Polys";
     m_strings["vertices_label"] = "Verts";
+    m_strings["inherited_from_label"] = "Geometry from";
     m_strings["object_id_label"] = "Object ID";
     m_strings["model_info"] = "Model Info";
     m_strings["poly_type_label"] = "Polygon Types";
@@ -157,6 +160,15 @@ void Localization::loadDefaultEnglish()
     m_strings["msg_loaded"] = "Loaded: %1 [%2x%3]";
     m_strings["msg_exported"] = "Exported: %1";
     m_strings["msg_cannot_save"] = "Cannot save: %1";
+    m_strings["export_model_title"] = "Export Model";
+    m_strings["filter_obj"] = "Wavefront OBJ (*.obj)";
+    m_strings["no_model_to_export"] = "No 3D model loaded";
+    m_strings["no_model_to_export_hint"] = "Open a .3D model file first, then export";
+    m_strings["export_model_scope_all"] = "Exported all %1 models";
+    m_strings["export_model_scope_one"] = "Exported model: %1";
+    m_strings["export_model_textures"] = "  textures copied: %1";
+    m_strings["export_model_skipped"] = "  missing textures: %1";
+    m_strings["msg_model_exported"] = "Model exported: %1";
     m_strings["unit_bytes"] = "bytes";
     m_strings["unit_bit"] = "bit";
     m_strings["fmt_CLUT"] = "color lookup table";
@@ -168,6 +180,31 @@ void Localization::loadDefaultEnglish()
     m_strings["fmt_PAL"] = "palette set";
     m_strings["fmt_SPR"] = "sprite / texture";
     m_strings["fmt_Unknown"] = "unknown format";
+    m_strings["app_subtitle"] = "Asset Viewer & Editor";
+    m_strings["title_no_asset"] = "No asset selected";
+    m_strings["panel_assets"] = "Asset Browser";
+    m_strings["panel_stage"] = "Preview";
+    m_strings["panel_inspector"] = "Properties";
+    m_strings["panel_foot_hint"] = "Drop files onto the window to load";
+    m_strings["tex_inspect"] = "2D Texture Inspector";
+    m_strings["log_title"] = "OPERATION LOG / CONSOLE";
+    m_strings["log_clear"] = "Clear";
+    m_strings["log_boot"] = "BeachLattice started";
+    m_strings["log_cleared"] = "Log cleared";
+    m_strings["log_scanned"] = "Scanned folder";
+    m_strings["stage_hint"] = "Drag to orbit \u00b7 Wheel to zoom";
+    m_strings["meta_target"] = "Target";
+    m_strings["meta_size"] = "Size";
+    m_strings["meta_format"] = "Format";
+    m_strings["menu_tools"] = "&Tools";
+    m_strings["export_png_short"] = "Export PNG";
+    m_strings["export_model_short"] = "Export OBJ";
+    m_strings["open_file_tip"] = "Open a single asset file";
+    m_strings["open_directory_tip"] = "Open an asset folder";
+    m_strings["status_short_ok"] = "ok";
+    m_strings["status_short_nopal"] = "no palette";
+    m_strings["status_short_fail"] = "failed";
+    m_strings["inspector_hint"] = "Select an item in the asset browser,\nor drop a file onto the window.";
     }
 
 void Localization::loadDefaultChinese()
@@ -183,6 +220,7 @@ void Localization::loadDefaultChinese()
     m_strings["zoom_out"] = "\u7f29\u5c0f (-)";
     m_strings["fit_window"] = "\u9002\u5e94\u7a97\u53e3";
     m_strings["export_png"] = "\u5bfc\u51fa PNG";
+    m_strings["export_model"] = "\u5bfc\u51fa\u6a21\u578b (OBJ)";
     m_strings["play"] = "\u64ad\u653e";
     m_strings["pause"] = "\u6682\u505c";
     m_strings["stop"] = "\u505c\u6b62";
@@ -213,8 +251,9 @@ void Localization::loadDefaultChinese()
     m_strings["version"] = "\u7248\u672c";
     m_strings["supported_formats"] = "\u652f\u6301\u683c\u5f0f";
     m_strings["drag_files_to_view"] = "\u62d6\u653e\u6587\u4ef6\u5230\u7a97\u53e3\u5373\u53ef\u67e5\u770b";
-    m_strings["theme_dark"] = "\u6df1\u8272\u4e3b\u9898";
+    m_strings["theme_dark"] = "\u6d45\u9ed1\u4e3b\u9898";
     m_strings["theme_light"] = "\u6d45\u8272\u4e3b\u9898";
+    m_strings["theme_vintage"] = "\u590d\u53e4\u6d45\u7eff";
     m_strings["language"] = "\u8bed\u8a00";
     m_strings["view"] = "\u89c6\u56fe";
     m_strings["help"] = "\u5e2e\u52a9";
@@ -239,6 +278,7 @@ void Localization::loadDefaultChinese()
     m_strings["parts_label"] = "\u90e8\u4ef6";
     m_strings["polygons_label"] = "\u591a\u8fb9\u5f62";
     m_strings["vertices_label"] = "\u9876\u70b9";
+    m_strings["inherited_from_label"] = "\u51e0\u4f55\u7ee7\u627f\u81ea";
     m_strings["object_id_label"] = "\u5bf9\u8c61 ID";
     m_strings["model_info"] = "\u6a21\u578b\u4fe1\u606f";
     m_strings["poly_type_label"] = "\u591a\u8fb9\u5f62\u7c7b\u578b";
@@ -267,6 +307,15 @@ void Localization::loadDefaultChinese()
     m_strings["msg_loaded"] = "\u5df2\u52a0\u8f7d\uff1a%1 [%2x%3]";
     m_strings["msg_exported"] = "\u5df2\u5bfc\u51fa\uff1a%1";
     m_strings["msg_cannot_save"] = "\u65e0\u6cd5\u4fdd\u5b58\uff1a%1";
+    m_strings["export_model_title"] = "\u5bfc\u51fa\u6a21\u578b";
+    m_strings["filter_obj"] = "Wavefront OBJ (*.obj)";
+    m_strings["no_model_to_export"] = "\u672a\u52a0\u8f7d 3D \u6a21\u578b";
+    m_strings["no_model_to_export_hint"] = "\u8bf7\u5148\u6253\u5f00 .3D \u6a21\u578b\u6587\u4ef6\uff0c\u518d\u5bfc\u51fa";
+    m_strings["export_model_scope_all"] = "\u5df2\u5bfc\u51fa\u5168\u90e8 %1 \u4e2a\u6a21\u578b";
+    m_strings["export_model_scope_one"] = "\u5df2\u5bfc\u51fa\u6a21\u578b\uff1a%1";
+    m_strings["export_model_textures"] = "  \u5df2\u590d\u5236\u8d34\u56fe\uff1a%1";
+    m_strings["export_model_skipped"] = "  \u7f3a\u5931\u8d34\u56fe\uff1a%1";
+    m_strings["msg_model_exported"] = "\u6a21\u578b\u5df2\u5bfc\u51fa\uff1a%1";
     m_strings["unit_bytes"] = "\u5b57\u8282";
     m_strings["unit_bit"] = "\u4f4d";
     m_strings["fmt_CLUT"] = "\u8c03\u8272\u677f";
@@ -278,4 +327,29 @@ void Localization::loadDefaultChinese()
     m_strings["fmt_PAL"] = "\u8c03\u8272\u677f\u7ec4";
     m_strings["fmt_SPR"] = "\u7cbe\u7075 / \u7eb9\u7406";
     m_strings["fmt_Unknown"] = "\u672a\u77e5\u683c\u5f0f";
+    m_strings["app_subtitle"] = "\u8d44\u6e90\u9884\u89c8\u4e0e\u4fee\u6539\u5668";
+    m_strings["title_no_asset"] = "\u672a\u9009\u62e9\u8d44\u6e90";
+    m_strings["panel_assets"] = "\u8d44\u6e90\u6d4f\u89c8\u5668";
+    m_strings["panel_stage"] = "\u9884\u89c8";
+    m_strings["panel_inspector"] = "\u5c5e\u6027\u68c0\u89c6\u5668";
+    m_strings["panel_foot_hint"] = "\u62d6\u62fd\u6587\u4ef6\u5230\u7a97\u53e3\u5373\u53ef\u8f7d\u5165";
+    m_strings["tex_inspect"] = "2D \u8d34\u56fe\u68c0\u89c6";
+    m_strings["log_title"] = "\u64cd\u4f5c\u65e5\u5fd7 / CONSOLE";
+    m_strings["log_clear"] = "\u6e05\u7a7a";
+    m_strings["log_boot"] = "BeachLattice \u5df2\u542f\u52a8";
+    m_strings["log_cleared"] = "\u65e5\u5fd7\u5df2\u6e05\u7a7a";
+    m_strings["log_scanned"] = "\u626b\u63cf\u76ee\u5f55";
+    m_strings["stage_hint"] = "\u5de6\u952e\u62d6\u62fd\u65cb\u8f6c \u00b7 \u6eda\u8f6e\u7f29\u653e";
+    m_strings["meta_target"] = "\u76ee\u6807";
+    m_strings["meta_size"] = "\u5c3a\u5bf8";
+    m_strings["meta_format"] = "\u683c\u5f0f";
+    m_strings["menu_tools"] = "\u5de5\u5177(&T)";
+    m_strings["export_png_short"] = "\u5bfc\u51fa\u8d34\u56fe";
+    m_strings["export_model_short"] = "\u5bfc\u51fa\u6a21\u578b";
+    m_strings["open_file_tip"] = "\u6253\u5f00\u5355\u4e2a\u8d44\u6e90\u6587\u4ef6";
+    m_strings["open_directory_tip"] = "\u6253\u5f00\u8d44\u6e90\u76ee\u5f55";
+    m_strings["status_short_ok"] = "\u6b63\u5e38";
+    m_strings["status_short_nopal"] = "\u7f3a\u8c03\u8272\u677f";
+    m_strings["status_short_fail"] = "\u5931\u8d25";
+    m_strings["inspector_hint"] = "\u4ece\u5de6\u4fa7\u8d44\u6e90\u6d4f\u89c8\u5668\u9009\u62e9\u4e00\u9879\uff0c\n\u6216\u628a\u6587\u4ef6\u76f4\u63a5\u62d6\u8fdb\u7a97\u53e3\u3002";
     }

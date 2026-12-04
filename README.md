@@ -1,74 +1,51 @@
 # BeachLattice
 
-Beachhead 2000 游戏资源查看器 —— 用于浏览、检查和导出 Beachhead 2000 系列游戏中的纹理、调色板、精灵动画与 3D 模型资源。
+Beachhead 2000 游戏资源查看器 —— 浏览、检查和导出游戏中的纹理、调色板、精灵动画与 3D 模型资源。
 
-> 作者：bigchungusqi
+> 原作者：bigchungusqi
 
-## 功能总览
+## 当前架构（Win32 版）
 
-### 纹理查看
-- 支持游戏专有纹理格式：**CLUT、RGB、RMAP8、TMAP8、TMAP32、HMAP**
-- 自动识别色深与像素布局，还原为可显示图像
-- 显示尺寸、颜色深度、文件大小、头部大小、Alpha 通道、总像素数等基本信息
-- 一键导出为 PNG 图片
+**本版本已完全移除 Qt 与 ui-template**，改为：
 
-### 调色板支持
-- 支持 **PAL** 调色板文件，自动匹配同目录调色板
-- 文件列表以颜色标注状态：绿色 = 正常加载，橙色 = 缺调色板，红色 = 解析失败
-- 显示调色板数量与匹配状态
+- **UI**：原生 Win32 API（菜单 / 列表框 / 自绘预览 / 属性面板 / 日志 / 状态栏 / 拖放）
+- **3D 渲染**：ortiz-software-renderer 的纯软件光栅化管线（`Rasterizer::drawTriangles` + 深度缓冲 + 透视校正 + 纹理采样），经 `src/render3d.*` 桥接 `.3D` 数据
+- **资源解析**：`src/texparser.*`、`src/modelparser.*`，纯标准 C++，无第三方依赖
+- **图像**：`src/bl_types.*` 自研 RGBA8888 图像类型，内置无 zlib 依赖的 PNG 编码器
+- **构建**：CMake + Ninja + MinGW-w64 GCC，**不需要 Qt、SDL2、OpenGL、MSVC**
 
-### 精灵动画（SPR）
-- 播放 / 暂停 / 停止控制，帧滑块逐帧浏览
-- 自动识别单帧高度与帧数
-- 任意帧可导出为 PNG
+旧的 Qt 源码完整保留在 `_legacy_qt/`，如需回退可直接取用。
 
-### 3D 模型与 3D 世界
-- 解析游戏 **.3d** 模型文件，列出全部模型对象
-- 显示部件数、多边形数、顶点数、包围盒、多边形类型、Object ID
-- **贴图直接取自 .3D 同目录**：按纹理表中记录的文件名在该目录下定位并加载，不依赖工作目录或额外配置
-  - 纹理表完整解析 `TextureMap` / `TextureMapRGB` / `ReflectanceMap` 三种条目
-  - `ReflectanceMap` 与漫反射贴图共用槽位号（如槽 14 = `Barge256x256.RGB` + `ShadeE256x256.rmap8`），二者并存互不覆盖
-  - `Clut` / `ClutGenAlpha` 按引擎语义作为**前置状态**解析：作用于其后的纹理条目，并在下次声明前持续生效（因此 `Rotor` / `Prop` / `VehicleShadow` 等复用 `WindowGlass.clut`）
-  - 文件名大小写不敏感；缺失时按同名异扩展名、剥离尺寸后缀（`Brass256x256` → `Brass`）逐级回退
-  - 状态栏右侧常驻 `贴图 N/M` 命中数；信息面板逐槽位列出文件名、格式、尺寸、CLUT 与「已找到 / 缺失」
-- **3D 世界直接渲染在预览区**（不再是独立窗口）：打开 .3d 文件即在该区域显示世界，选中模型即聚焦
-- 内置软件光栅化渲染器（透视校正纹理映射 + 深度缓冲 + 距离雾），不依赖 OpenGL
-- 世界视图控制：仅显示选中模型、线框模式、视角重置；左键拖拽旋转、滚轮缩放
-- 当前世界视图可一键导出为 PNG
+## 功能
 
-### 文件管理
-- 单文件打开 / 整目录扫描（按扩展名过滤）
-- 拖放文件或文件夹到窗口即可查看
-- 文件列表汇总统计（总数 / 正常 / 缺调色板 / 失败）
-- 支持 Ctrl+滚轮缩放、拖放打开
-
-### 界面
-- 现代化无图标设计，纯文字工具栏与菜单
-- 界面字体：方正楷体简体（编译期内嵌，无需系统安装）
-- 深色 / 浅色主题一键切换，信息面板配色随主题自适应
-- 完整中文 / English 双语：菜单、工具栏、状态栏、信息面板与提示文案均随语言切换
-- 关于窗口标注版本、作者与支持格式
-- 预览区三态自动切换：空态提示 / 图像预览 / 3D 世界
-
-## 支持的文件格式
-
-| 类型 | 扩展名 |
-|------|--------|
-| 纹理 | `.clut` `.rgb` `.rmap8` `.tmap8` `.tmap32` `.hmap` |
-| 调色板 | `.pal` |
-| 精灵动画 | `.spr` |
-| 3D 模型 | `.3d` |
+- 纹理：`CLUT / RGB / RMAP8 / TMAP8 / TMAP32 / HMAP`，自动匹配 PAL/CLUT
+  - TMAP32 按网页版 `exe/web3d/bhres.js` 的解码：像素在文件末尾（前有标签容器头），字节序 ARGB（A,R,G,B），与 `exe/tools/gen_world_models.py` 逐像素一致；旧实现的"从偏移 0 读 + BGRA"是错的，已修正
+- 调色板：`PAL`，文件列表以 `[+] / [?] / [!]` 标注状态
+- 精灵：`SPR`（旧式图集 + Bh.exe 标签容器 RLE），逐帧浏览
+- 3D：`.3D` 模型解析、实例展开、贴图表（TextureMap/ReflectanceMap/Clut 状态）、ortiz 软件渲染预览、鼠标旋转 / 滚轮缩放 / 线框模式
+- 导出：预览帧 → PNG；`.3D` → OBJ + MTL + 纹理 PNG
+- 操作：单文件打开、整目录扫描、拖放文件/文件夹、**中英双语界面**（默认中文，菜单「语言 → 当前：中文」点击切换英文，菜单、属性、状态栏、对话框、About 全量本地化）
+- **特效动画播放**：9 组特效（flash/blood/fire/tracer/dirt/groundex/explosion/water/smoke）按网页版 `exe/web3d/fxpreview.html` 的 FX 表播放——**每组独立 fps**（16–30）与锚点（center/bottom），`frame = floor(clock*fps) % frames`。预览区下方有播放条：播放/暂停、上一帧/下一帧、速度档位（0.25×–4×）、帧号显示；空格键播放/暂停。解析器漏判的帧数（如 BlackSmoke 5400px/帧高90 = 60 帧）由 FX 表补全并按帧高裁切。
+- **图片缩放**：三种模式——适应窗口 / 实际大小 1:1 / 自由倍率（0.05×–64×）。滚轮以光标为中心缩放并可拖动平移查看局部；视图菜单有放大/缩小/适应窗口/实际大小，状态栏实时显示缩放百分比。调色板页与 3D 页也各有对应预览方式，互不干扰。
+- **分页预览**：每种文件用专属预览界面——纹理类显示图像、CLUT/PAL 显示调色板色块网格、3D 显示软件渲染模型；文件内含多个子项时自动分页，预览区顶部有 `< 页码/标题 >` 导航条，支持按钮和键盘 ←→ / PageUp/PageDown / Home/End 翻页。TMAP8/SPR 按动画帧分页（实测 Blood 10 帧、Explosion 32 帧）、PAL 按调色板分页、`.3D` 为"全部对象"+每对象各一页（Beachhead.3D 共 195 页、ShapeData2 共 11 页）。
+- **文件打开检索**：「打开文件」对话框按游戏资源类型提供 11 个过滤项——全部资源 / CLUT / PAL / RGB / RMAP8 / TMAP8 / TMAP32 / HMAP / SPR / 3D / 所有文件，直接按类型检索筛选。
+- **资源白名单**：只加载属于 Beachhead 2000 的游戏资源——9 种已知格式（CLUT/RGB/RMAP8/TMAP8/TMAP32/HMAP/PAL/SPR/.3D）以及无扩展名的 3D 模型数据（如 `ShapeData2`）。`wav / exe / dll / ini / log` 和 `level_XX` 关卡脚本一律拒绝（扫描时跳过、打开/拖放时提示）。实测游戏目录 79 个资源全部纳入，无遗漏无误伤。
 
 ## 构建
 
+需要：CMake、Ninja、MinGW-w64 GCC（本项目用 VSCodium 自带的 `D:/Program Files/VSCodium/mingw64`）。
+
 ```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<Qt6 安装目录>
-cmake --build build
+set PATH=D:\Program Files\VSCodium\mingw64\bin;D:\Program Files\VSCodium;D:\Program Files\CMake\bin;%PATH%
+cmake -S . -B build_win -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C build_win
+build_win\BeachLattice.exe
 ```
 
-或直接运行仓库内的 `build.bat`（自动载入 MSVC x64 环境后执行增量构建）。
+`ortiz-software-renderer` 的 SDL2 依赖由 `src/ortiz_compat/SDL.h` 提供最小替身（仅 `Uint32` / `SDL_MapRGB` / `SDL_GetTicks`），核心管线不链接 SDL2。数学常量通过编译宏注入，未修改上游源码。
 
-- 可执行文件直接生成于 `build\BeachLattice.exe`
-- 构建后自动调用 `windeployqt`，把所需的 Qt DLL 与插件（platforms / styles / imageformats 等）一并生成到 `build\` —— 该目录自包含，直接双击 `BeachLattice.exe` 即可运行，无需安装 Qt
-- 依赖：Qt 6 (Widgets)、MSVC x64
-- 界面字体已作为 Qt 资源内嵌，构建产物即开即用
+## 已知限制
+
+- ortiz 的像素管线使用 gamma 校正 LUT，颜色表现与原 Qt 版自研光栅器略有差异
+- HMAP 的地形调色板仍是代码生成的近似色，不是游戏原始调色板
+- 3D 实例的 Translate/Rotate/Scale 已解析保存，但渲染时尚未应用变换矩阵

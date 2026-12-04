@@ -47,6 +47,12 @@ struct ModelObject {
     float   minX = 0, minY = 0, minZ = 0;
     float   maxX = 0, maxY = 0, maxZ = 0;
 
+    // v1.0.4: Beachhead.3D 里大量对象只是 "Instance N" / "Copy N" 形式的实例槽,
+    // 本身不带几何。解析时已把这些引用解到真实几何上, 这两个字段记录来源,
+    // 便于界面显示"几何继承自 X", 也用于确认不再出现空模型。
+    bool    geometryInherited = false;
+    QString inheritedFrom;   // 继承来源的模型名 (自有几何时为空)
+
     // Unique texture-table indices used by this model (textured parts only).
     QVector<int> textureIndices() const;
 };
